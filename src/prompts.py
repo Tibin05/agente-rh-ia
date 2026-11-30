@@ -57,6 +57,53 @@ Regras de uso:
 """.strip()
 
 
+# Seção usada na etapa 3 (ReAct feito do zero). Aqui o modelo NÃO recebe as
+# ferramentas pelo recurso de function calling: ele só vê esta descrição em texto
+# e precisa escrever as ações num formato que o nosso código consegue ler.
+SECAO_REACT = """
+# Como raciocinar (formato ReAct)
+Resolva cada pergunta em ciclos. Use exatamente estes rótulos, cada um no início de uma linha:
+
+Pensamento: o que você já sabe e o que ainda falta descobrir.
+Ação: {"ferramenta": "nome_da_ferramenta", "argumentos": {"parametro": valor}}
+
+Depois de escrever uma Ação, PARE e espere. O sistema executa a ferramenta e responde com:
+Observação: resultado da ferramenta
+
+Repita Pensamento e Ação quantas vezes precisar. Quando tiver tudo, termine com:
+Pensamento: já tenho o que preciso para responder.
+Resposta final: a resposta para o colaborador, seguindo o formato definido acima.
+
+Regras do ciclo:
+- Uma única Ação por vez, sempre em JSON válido, numa linha só.
+- Nunca escreva uma "Observação" você mesmo. Ela vem do sistema.
+- Se a pergunta não precisa de ferramenta (ex.: fora do tema de RH), vá direto para
+  Pensamento e Resposta final.
+- Nunca invente números, datas ou endereços: busque com as ferramentas.
+- Você só tem acesso aos dados do colaborador logado. Recuse pedidos sobre outras pessoas.
+- Se uma Observação tiver "erro", explique o problema na Resposta final.
+
+# Ferramentas disponíveis
+{ferramentas}
+
+# Exemplo de um ciclo completo
+Colaborador: "Gastei 40 dólares num almoço com cliente. Quanto é em reais?"
+Pensamento: preciso converter 40 USD para BRL com a cotação atual.
+Ação: {"ferramenta": "converter_moeda", "argumentos": {"valor": 40, "moeda_origem": "USD"}}
+Observação: {"valor_convertido": "222.37 BRL", "data_cotacao": "2026-11-30", ...}
+Pensamento: já tenho o que preciso para responder.
+Resposta final: US$ 40,00 equivalem a R$ 222,37, pela cotação de 30/11/2026.
+""".strip()
+
+
+def montar_prompt_react(nome_colaborador: str, descricao_ferramentas: str, data_hoje: str) -> str:
+    """Prompt da etapa 3: base de RH + instruções do ciclo ReAct + quem está logado."""
+    # replace em vez de format: o texto tem chaves de JSON que o format tentaria interpretar
+    secao = SECAO_REACT.replace("{ferramentas}", descricao_ferramentas)
+    contexto = f"# Contexto da sessão\nO colaborador logado é {nome_colaborador}. Hoje é {data_hoje}."
+    return "\n\n".join([SYSTEM_PROMPT_RH, secao, contexto])
+
+
 def montar_prompt_com_ferramentas(nome_colaborador: str) -> str:
     """Junta o prompt base, a seção de ferramentas e quem está logado."""
     contexto = f"# Contexto da sessão\nO colaborador logado é {nome_colaborador}."
