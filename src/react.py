@@ -71,6 +71,11 @@ def interpretar(texto: str) -> tuple[dict | None, str | None]:
                 # raw_decode lê um JSON e ignora o que vier depois (ex.: ``` de bloco de código)
                 acao, _ = json.JSONDecoder().raw_decode(texto[inicio_json:])
                 if isinstance(acao, dict) and "ferramenta" in acao:
+                    # Tolerância: às vezes o modelo escreve {"ferramenta": "x", "pergunta": "..."}
+                    # sem o campo "argumentos". Nesse caso, os outros campos viram os argumentos.
+                    if "argumentos" not in acao:
+                        extras = {k: v for k, v in acao.items() if k != "ferramenta"}
+                        acao = {"ferramenta": acao["ferramenta"], "argumentos": extras}
                     return acao, None
             except json.JSONDecodeError:
                 pass
@@ -135,13 +140,20 @@ class AgenteReAct:
             rascunho.append(mensagem("model", texto))
             acao, resposta_final = interpretar(texto)
 
-            self._log(f"\n  💭 [{passo}] {extrair_pensamento(texto)}")
+            if texto:
+                self._log(f"\n  💭 [{passo}] {extrair_pensamento(texto)}")
+            else:
+                # Acontece de vez em quando: o Gemini devolve finish_reason=MALFORMED_RESPONSE
+                # sem texto. Avisamos o modelo e ele continua no passo seguinte.
+                self._log(f"\n  ⚠️  [{passo}] O modelo devolveu uma resposta vazia; pedindo para continuar.")
 
             if resposta_final is not None:
                 self.historico += [mensagem("user", pergunta), mensagem("model", resposta_final)]
                 return Resultado(resposta_final, passo, usadas)
 
-            if acao is None or acao.get("invalida"):
+            if not texto:
+                observacao = {"erro": "Resposta vazia. Continue com 'Pensamento:' e depois 'Ação:' ou 'Resposta final:'."}
+            elif acao is None or acao.get("invalida"):
                 observacao = {
                     "erro": "Formato não reconhecido. Escreva 'Ação: {\"ferramenta\": ..., "
                     "\"argumentos\": {...}}' ou 'Resposta final: ...'."
@@ -153,7 +165,9 @@ class AgenteReAct:
                 observacao = self._executar(nome, acao.get("argumentos") or {})
 
             texto_obs = json.dumps(observacao, ensure_ascii=False)
-            self._log(f"  👁️  Observação: {texto_obs}")
+            # No terminal mostra um resumo (trechos do RAG são longos); o modelo recebe tudo
+            resumo = texto_obs if len(texto_obs) <= 300 else texto_obs[:300] + " (...)"
+            self._log(f"  👁️  Observação: {resumo}")
             rascunho.append(mensagem("user", f"{ROTULO_OBSERVACAO} {texto_obs}"))
 
         desistencia = (

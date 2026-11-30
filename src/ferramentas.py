@@ -11,13 +11,20 @@ cep='01310100'". Quem executa é o nosso código, e o resultado volta para o mod
 
 import functools
 import re
+from datetime import date, timedelta
 from typing import Callable
 
 import requests
 
 import dados_rh
+import rag
 
 TIMEOUT_SEGUNDOS = 10
+
+# Abaixo disso, o trecho não tem relação real com a pergunta. Valor calibrado nos testes:
+# perguntas que têm resposta nas políticas ficaram entre 0,70 e 0,79 no 1º resultado;
+# perguntas sem resposta (estacionamento, capital da França) ficaram entre 0,50 e 0,63.
+SIMILARIDADE_MINIMA = 0.65
 
 
 def mostrar_chamada(funcao: Callable) -> Callable:
@@ -32,7 +39,8 @@ def mostrar_chamada(funcao: Callable) -> Callable:
         argumentos = ", ".join([repr(a) for a in args] + [f"{k}={v!r}" for k, v in kwargs.items()])
         print(f"  🔧 {funcao.__name__}({argumentos})")
         resultado = funcao(*args, **kwargs)
-        print(f"     ↳ {resultado}")
+        texto = str(resultado)
+        print(f"     ↳ {texto if len(texto) <= 300 else texto[:300] + ' (...)'}")
         return resultado
 
     return wrapper
@@ -109,6 +117,34 @@ def converter_moeda(valor: float, moeda_origem: str, moeda_destino: str = "BRL")
 
 
 # ---------------------------------------------------------------------------
+# Ferramenta de RAG: busca nas políticas internas
+# ---------------------------------------------------------------------------
+
+
+@mostrar_chamada
+def buscar_politicas(pergunta: str) -> dict:
+    """Busca trechos das políticas oficiais de RH da TechNova (férias, benefícios, home office, reembolso, jornada e licenças).
+
+    Use para qualquer dúvida sobre regras, prazos, valores ou procedimentos da empresa,
+    como "posso vender férias?", "qual o valor do vale-refeição?" ou "qual o limite de hotel?".
+    Passe a dúvida do colaborador com suas palavras, de forma completa.
+    """
+    try:
+        trechos = rag.buscar(pergunta, k=3)
+    except Exception as e:
+        return {"erro": f"Busca nas políticas indisponível no momento ({type(e).__name__})."}
+
+    relevantes = [t for t in trechos if t["similaridade"] >= SIMILARIDADE_MINIMA]
+    if not relevantes:
+        return {
+            "trechos": [],
+            "aviso": "Nenhuma política relevante encontrada. Não invente a regra: "
+            "oriente o colaborador a falar com o RH.",
+        }
+    return {"trechos": relevantes}
+
+
+# ---------------------------------------------------------------------------
 # Ferramentas que acessam o sistema interno de RH
 # ---------------------------------------------------------------------------
 
@@ -127,12 +163,22 @@ def criar_ferramentas(matricula_logada: str) -> list[Callable]:
         """Consulta o saldo de férias do colaborador que está conversando com você.
 
         Retorna os dias disponíveis, o período aquisitivo, a data limite para
-        tirar as férias e as férias já agendadas. Use sempre que o colaborador
-        perguntar sobre as próprias férias.
+        tirar as férias, as férias já agendadas e se ainda dá tempo de pedir o
+        abono pecuniário (vender férias). Use sempre que o colaborador perguntar
+        sobre as próprias férias.
         """
         colaborador = dados_rh.buscar_colaborador(matricula_logada)
         if colaborador is None:
             return {"erro": "Colaborador não encontrado no sistema de RH."}
-        return {"nome": colaborador["nome"], **colaborador["ferias"]}
+        ferias = dict(colaborador["ferias"])
+        fim_periodo = date.fromisoformat(ferias.pop("fim_periodo_aquisitivo"))
 
-    return [consultar_saldo_ferias, buscar_endereco_por_cep, converter_moeda]
+        # Contas com datas ficam no código, não no LLM: modelos de linguagem erram
+        # esse tipo de cálculo com frequência. A regra (15 dias antes do fim do período
+        # aquisitivo) vem da Política de Férias.
+        prazo_abono = fim_periodo - timedelta(days=15)
+        ferias["prazo_para_pedir_abono"] = prazo_abono.isoformat()
+        ferias["abono_ainda_pode_ser_pedido"] = date.today() <= prazo_abono
+        return {"nome": colaborador["nome"], **ferias}
+
+    return [consultar_saldo_ferias, buscar_politicas, buscar_endereco_por_cep, converter_moeda]

@@ -30,7 +30,10 @@ from prompts import montar_prompt_com_ferramentas
 def fazer_login() -> tuple[str, dict]:
     """Simula o login. Num sistema real, a matrícula viria do SSO da empresa."""
     while True:
-        matricula = input("Matrícula (teste com 1001, 1002 ou 1003): ").strip()
+        matricula = input("Matrícula (teste com 1001, 1002 ou 1003) ou 'sair': ").strip()
+        if matricula.lower() in {"sair", "exit", "quit"}:
+            print("Até logo!")
+            raise SystemExit(0)
         colaborador = dados_rh.buscar_colaborador(matricula)
         if colaborador:
             return matricula, colaborador
@@ -76,4 +79,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):  # Ctrl+C ou fim da entrada: sai sem mostrar erro
+        print("\nAté logo!")

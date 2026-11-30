@@ -43,6 +43,7 @@ SECAO_FERRAMENTAS = """
 # Ferramentas
 Você tem ferramentas para consultar dados reais. Use-as em vez de supor.
 - consultar_saldo_ferias: dados de férias do colaborador logado (só dele).
+- buscar_politicas: trechos das políticas oficiais de RH (regras, prazos, valores).
 - buscar_endereco_por_cep: endereço a partir do CEP, para atualização cadastral.
 - converter_moeda: converte despesas em moeda estrangeira para reais (reembolsos).
 
@@ -54,6 +55,8 @@ Regras de uso:
 - Se a ferramenta devolver um campo "erro", explique o problema em linguagem simples
   e diga o que o colaborador pode fazer.
 - Ao informar uma conversão de moeda, cite a data da cotação.
+- Para dúvidas sobre regras da empresa, use buscar_politicas e responda só com o que
+  estiver nos trechos. Termine citando a fonte, ex.: "(Fonte: Política de Férias)".
 """.strip()
 
 
@@ -82,6 +85,10 @@ Regras do ciclo:
 - Nunca invente números, datas ou endereços: busque com as ferramentas.
 - Você só tem acesso aos dados do colaborador logado. Recuse pedidos sobre outras pessoas.
 - Se uma Observação tiver "erro", explique o problema na Resposta final.
+- Para dúvidas sobre regras, prazos ou valores da empresa, use buscar_politicas e responda
+  só com o que estiver nos trechos. Termine citando a fonte, ex.: "(Fonte: Política de Férias)".
+- Se a pergunta combinar regra e dado pessoal (ex.: "posso vender férias? quantos dias
+  tenho?"), use as duas ferramentas, uma de cada vez.
 
 # Ferramentas disponíveis
 {ferramentas}

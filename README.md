@@ -11,7 +11,7 @@ raciocínio **ReAct**, ferramentas que chamam **APIs REST** e busca em documento
 - [x] 1. Conversa com o Gemini usando prompt estruturado
 - [x] 2. Ferramentas (APIs REST) com function calling
 - [x] 3. Loop ReAct implementado do zero
-- [ ] 4. RAG com as políticas de RH (embeddings + busca vetorial)
+- [x] 4. RAG com as políticas de RH (embeddings + busca vetorial)
 - [ ] 5. Versão com LangChain para comparação
 - [ ] 6. Avaliação automática (casos de teste)
 
@@ -26,6 +26,8 @@ copy .env.example .env          # depois cole sua chave do Gemini no .env
 python src/passo1_chat.py          # etapa 1: só conversa
 python src/passo2_ferramentas.py   # etapa 2: conversa + ferramentas (matrículas 1001, 1002, 1003)
 python src/passo3_react.py         # etapa 3: agente ReAct mostrando o raciocínio
+python src/passo4_rag.py           # etapa 4: agente ReAct + RAG nas políticas de RH
+python src/passo4_rag.py --busca   # etapa 4: só a busca vetorial, com a similaridade
 ```
 
 A chave do Gemini é gratuita e pode ser criada no [Google AI Studio](https://aistudio.google.com/apikey).
@@ -111,3 +113,58 @@ Assistente: US$ 120,00 equivalem a R$ 667,12 e 50,00 EUR a R$ 302,81, num total 
 **Etapa 2 × etapa 3:** a etapa 2 é o que se usa em produção (function calling nativo é mais
 robusto). A etapa 3 mostra o que acontece por baixo, inclusive o que frameworks como o
 LangChain automatizam.
+
+## Etapa 4: RAG nas políticas de RH
+
+O agente passa a consultar as políticas da empresa (fictícias) em [docs/politicas/](docs/politicas/):
+férias, benefícios, home office, reembolso, jornada e licenças.
+
+```
+INDEXAÇÃO   documentos .md → chunks por seção → embeddings (gemini-embedding-001, 768 dim) → Chroma
+BUSCA       pergunta → embedding → 3 trechos mais próximos (cosseno) → filtro de relevância → agente
+```
+
+```
+Você: Posso vender minhas férias? Quantos dias eu teria para vender?
+  🔧 Ação: buscar_politicas({'pergunta': 'posso vender férias e qual o limite de dias'})
+  👁️  Observação: {"trechos": [{"fonte": "Política de Férias > Abono pecuniário (vender férias)", "similaridade": 0.767, ...
+  🔧 Ação: consultar_saldo_ferias({})
+  👁️  Observação: {..., "prazo_para_pedir_abono": "2026-02-27", "abono_ainda_pode_ser_pedido": false}
+Assistente: Você pode vender até 10 dias das suas férias, conforme a política da empresa. No entanto,
+o seu prazo para solicitar o abono pecuniário encerrou em 27/02/2026, portanto não é mais possível
+vender o saldo atual (Fonte: Política de Férias).
+```
+
+A busca é **semântica**, não por palavra-chave: *"Posso trabalhar de Portugal?"* encontra a
+seção sobre trabalhar de "outro país", e *"folga quando meu filho nascer"* encontra
+"licença-paternidade".
+
+**Decisões de projeto**
+
+- **Chunks por seção do Markdown**, não por número fixo de caracteres, para cada regra ficar
+  inteira num pedaço. Cada chunk recebe o título do documento e da seção no início
+  (*"Política de Férias > Abono pecuniário"*), o que dá contexto ao embedding.
+- **`task_type` diferente para documento e pergunta** (`RETRIEVAL_DOCUMENT` × `RETRIEVAL_QUERY`),
+  como recomenda a documentação do Gemini.
+- **Corte de relevância calibrado com dados.** A busca vetorial sempre devolve os trechos
+  *mais parecidos*, mesmo quando nenhum é relevante. Perguntas com resposta nas políticas
+  tiveram similaridade de 0,70 a 0,79 no 1º resultado; perguntas sem resposta
+  (*"tem estacionamento?"*, *"qual a capital da França?"*) ficaram entre 0,50 e 0,63.
+  O corte começou em 0,60, mas um teste com estacionamento passou trechos irrelevantes
+  (0,604), então subiu para **0,65**. Se nenhum trecho passar, a ferramenta avisa o modelo
+  para não inventar. O modo `--busca` mostra o que é aproveitado e o que é descartado.
+- **Reindexação automática.** O índice guarda um hash dos documentos. Se um `.md` mudar,
+  ele é refeito na próxima execução; se não mudou, nenhuma chamada de embedding é gasta.
+- **Respostas com fonte.** O agente cita o documento e a seção usados.
+- **Contas de data no código, não no LLM.** No primeiro teste, o agente não percebeu que o
+  prazo para vender férias já tinha passado. Em vez de tentar resolver isso no prompt,
+  `consultar_saldo_ferias` passou a devolver `prazo_para_pedir_abono` e
+  `abono_ainda_pode_ser_pedido`, calculados em Python.
+
+**Problemas reais encontrados nos testes e como foram tratados**
+
+| Problema | Tratamento |
+|---|---|
+| O modelo escrevia `{"ferramenta": "buscar_politicas", "pergunta": "..."}`, sem o campo `argumentos` | O parser aceita os dois formatos |
+| O Gemini às vezes devolve `finish_reason=MALFORMED_RESPONSE`, sem texto | O loop avisa o modelo e ele continua no passo seguinte |
+| A política dizia "até 1/3 das férias", e o modelo calculou 1/3 do *saldo* | O texto da política passou a deixar claro que o cálculo é sobre os 30 dias |

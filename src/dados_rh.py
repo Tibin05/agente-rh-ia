@@ -13,6 +13,7 @@ COLABORADORES = {
         "ferias": {
             "dias_disponiveis": 18,
             "periodo_aquisitivo": "2025-03-15 a 2026-03-14",
+            "fim_periodo_aquisitivo": "2026-03-14",
             "data_limite_para_tirar": "2027-03-14",
             "ferias_agendadas": None,
         },
@@ -24,6 +25,7 @@ COLABORADORES = {
         "ferias": {
             "dias_disponiveis": 0,
             "periodo_aquisitivo": "2026-02-10 a 2027-02-09 (em andamento)",
+            "fim_periodo_aquisitivo": "2027-02-09",
             "data_limite_para_tirar": None,
             "ferias_agendadas": None,
             "observacao": "Primeiro período aquisitivo ainda não completo. "
@@ -37,6 +39,7 @@ COLABORADORES = {
         "ferias": {
             "dias_disponiveis": 15,  # 30 dias do período, menos os 15 já agendados
             "periodo_aquisitivo": "2025-08-01 a 2026-07-31",
+            "fim_periodo_aquisitivo": "2026-07-31",
             "data_limite_para_tirar": "2027-07-31",
             "ferias_agendadas": "2026-12-21 a 2027-01-04 (15 dias, aprovadas)",
         },
