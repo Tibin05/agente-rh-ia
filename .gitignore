@@ -1,0 +1,10 @@
+# Segredos: NUNCA subir para o GitHub
+.env
+
+# Ambiente virtual e cache do Python
+.venv/
+__pycache__/
+*.pyc
+
+# Banco vetorial gerado localmente (etapa de RAG)
+chroma_db/
