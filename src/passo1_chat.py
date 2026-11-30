@@ -7,7 +7,7 @@ Como rodar (na pasta do projeto):
     python src/passo1_chat.py
 """
 
-from google.genai import types
+from google.genai import errors, types
 
 from llm import MODELO, criar_cliente
 from prompts import SYSTEM_PROMPT_RH
@@ -32,7 +32,12 @@ def main() -> None:
             break
         if not pergunta:
             continue
-        resposta = chat.send_message(pergunta)
+        try:
+            resposta = chat.send_message(pergunta)
+        except errors.APIError as e:
+            # 503 = Gemini sobrecarregado; 429 = cota gratuita esgotada
+            print(f"\nO Gemini não respondeu (erro {e.code}). Tente de novo em instantes.\n")
+            continue
         print(f"\nAssistente: {resposta.text}\n")
 
 
