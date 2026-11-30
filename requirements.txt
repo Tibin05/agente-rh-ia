@@ -2,3 +2,5 @@ google-genai
 python-dotenv
 requests
 chromadb
+langchain
+langchain-google-genai

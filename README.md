@@ -12,7 +12,7 @@ raciocínio **ReAct**, ferramentas que chamam **APIs REST** e busca em documento
 - [x] 2. Ferramentas (APIs REST) com function calling
 - [x] 3. Loop ReAct implementado do zero
 - [x] 4. RAG com as políticas de RH (embeddings + busca vetorial)
-- [ ] 5. Versão com LangChain para comparação
+- [x] 5. Versão com LangChain para comparação
 - [ ] 6. Avaliação automática (casos de teste)
 
 ## Como rodar
@@ -28,6 +28,7 @@ python src/passo2_ferramentas.py   # etapa 2: conversa + ferramentas (matrícula
 python src/passo3_react.py         # etapa 3: agente ReAct mostrando o raciocínio
 python src/passo4_rag.py           # etapa 4: agente ReAct + RAG nas políticas de RH
 python src/passo4_rag.py --busca   # etapa 4: só a busca vetorial, com a similaridade
+python src/passo5_langchain.py      # etapa 5: o mesmo agente, com LangChain
 ```
 
 A chave do Gemini é gratuita e pode ser criada no [Google AI Studio](https://aistudio.google.com/apikey).
@@ -168,3 +169,45 @@ seção sobre trabalhar de "outro país", e *"folga quando meu filho nascer"* en
 | O modelo escrevia `{"ferramenta": "buscar_politicas", "pergunta": "..."}`, sem o campo `argumentos` | O parser aceita os dois formatos |
 | O Gemini às vezes devolve `finish_reason=MALFORMED_RESPONSE`, sem texto | O loop avisa o modelo e ele continua no passo seguinte |
 | A política dizia "até 1/3 das férias", e o modelo calculou 1/3 do *saldo* | O texto da política passou a deixar claro que o cálculo é sobre os 30 dias |
+
+## Etapa 5: o mesmo agente com LangChain
+
+[src/agente_langchain.py](src/agente_langchain.py) refaz o agente com o `create_agent` do
+LangChain 1.x (que roda sobre o LangGraph). As **ferramentas e os prompts são os mesmos**;
+só a orquestração muda, para a comparação ser justa. Os dois agentes devolvem o mesmo
+`Resultado`, o que permite avaliá-los com as mesmas perguntas na etapa 6.
+
+```
+Você: Posso vender minhas férias? Quantos dias eu teria para vender?
+  🔧 [1] buscar_politicas({'pergunta': 'Posso vender minhas férias e quantos dias posso vender?'})
+  🔧 [1] consultar_saldo_ferias({})
+  👁️  {"nome": "Ana Souza", ..., "prazo_para_pedir_abono": "2026-02-27", "abono_ainda_pode_ser_pedido": false}
+  👁️  {"trechos": [{"fonte": "Política de Férias > Abono pecuniário (vender férias)", ...
+Assistente: Pode sim, Ana! É permitido vender até um terço das suas férias (no máximo 10 dias)...
+No entanto, o seu prazo para pedir o abono para o período atual já se encerrou em 27/02/2026.
+   (2 chamada(s) ao modelo, ferramentas: buscar_politicas, consultar_saldo_ferias)
+```
+
+**ReAct feito à mão (etapa 3) × LangChain (etapa 5)**
+
+| | ReAct à mão ([react.py](src/react.py)) | LangChain ([agente_langchain.py](src/agente_langchain.py)) |
+|---|---|---|
+| Linhas de código (sem comentários) | 120 | 46 |
+| Como o modelo pede ferramentas | Texto (`Ação: {json}`) interpretado por um parser próprio | Function calling nativo do Gemini |
+| Várias ferramentas no mesmo passo | Não: uma Ação por vez | Sim: chamadas em paralelo |
+| Chamadas ao modelo em "posso vender férias?" | 3 a 4 | 2 |
+| Raciocínio visível | Sim: o "Pensamento" aparece a cada passo | Só as ferramentas chamadas |
+| Erros de formato do modelo | Tratados à mão (parser tolerante, resposta vazia) | Não acontecem: a API devolve estrutura, não texto |
+| Memória | Lista de mensagens própria | `InMemorySaver` (checkpointer do LangGraph) |
+| Controle e transparência | Total: cada linha do loop é nossa | Menor: a lógica fica dentro do framework |
+| Dependências | Só o SDK do Gemini | LangChain, LangGraph e integração com o Gemini |
+
+**Conclusão:** para produção, o LangChain (ou o function calling nativo da etapa 2) é mais
+robusto e exige menos código. Escrever o ReAct à mão foi o que mostrou *o que* o framework
+automatiza: o loop, o parse das ações, a devolução das observações e o limite de passos.
+Isso ajuda a depurar quando algo dá errado dentro do framework.
+
+**Achado durante a etapa:** o LangChain avisa que os modelos Gemini 3.x usam parâmetros de
+amostragem fixos e **ignoram `temperature`**. Ou seja, o `temperature=0` das etapas
+anteriores provavelmente não tem efeito com esse modelo. A consistência do formato vem do
+prompt e do parser tolerante, não da temperatura.
