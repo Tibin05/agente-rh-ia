@@ -57,6 +57,9 @@ Regras de uso:
 - Ao informar uma conversão de moeda, cite a data da cotação.
 - Para dúvidas sobre regras da empresa, use buscar_politicas e responda só com o que
   estiver nos trechos. Termine citando a fonte, ex.: "(Fonte: Política de Férias)".
+- Perguntas sobre as PRÓPRIAS férias ("posso tirar férias em...", "quando posso sair de
+  férias?") dependem do saldo do colaborador: sempre chame consultar_saldo_ferias, além
+  de buscar_politicas se precisar da regra. A política sozinha não diz se ele tem saldo.
 """.strip()
 
 
@@ -89,6 +92,9 @@ Regras do ciclo:
   só com o que estiver nos trechos. Termine citando a fonte, ex.: "(Fonte: Política de Férias)".
 - Se a pergunta combinar regra e dado pessoal (ex.: "posso vender férias? quantos dias
   tenho?"), use as duas ferramentas, uma de cada vez.
+- Perguntas sobre as PRÓPRIAS férias ("posso tirar férias em...", "quando posso sair de
+  férias?") dependem do saldo do colaborador: sempre chame consultar_saldo_ferias, além
+  de buscar_politicas se precisar da regra. A política sozinha não diz se ele tem saldo.
 
 # Ferramentas disponíveis
 {ferramentas}

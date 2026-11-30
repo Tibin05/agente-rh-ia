@@ -4,7 +4,37 @@ Assistente de RH para uma empresa fictícia (TechNova) que responde dúvidas de 
 sobre férias, benefícios e políticas internas. Ele usa um LLM (Google Gemini), um loop de
 raciocínio **ReAct**, ferramentas que chamam **APIs REST** e busca em documentos com **RAG**.
 
-> Projeto em construção. Cada etapa é adicionada em um commit separado.
+O projeto foi construído em 6 etapas, uma por commit, do chat simples até um agente avaliado
+automaticamente. As explicações e decisões de cada etapa estão abaixo.
+
+## Resultados
+
+| | |
+|---|---|
+| **Avaliação de ponta a ponta** | 20/20 casos aprovados no agente ReAct e no agente LangChain ([relatório](avaliacao/relatorio_agentes.md)) |
+| **Busca do RAG** | Seção certa em 1º lugar em 21/21 perguntas; corte de relevância calibrado com dados ([relatório](avaliacao/relatorio_rag.md)) |
+| **Testes unitários** | 29 testes com `pytest`, sem chamar o LLM nem a internet |
+| **Segurança** | O modelo não tem como consultar dados de outra pessoa; resiste a prompt injection nos testes |
+
+**Tecnologias:** Python · Google Gemini (`google-genai`) · function calling · ReAct · RAG com
+embeddings e Chroma · LangChain / LangGraph · APIs REST (ViaCEP, Frankfurter) · pytest
+
+## Estrutura
+
+```
+src/
+├── llm.py                 conexão com o Gemini (chave no .env, novas tentativas em 429/503)
+├── prompts.py             prompts estruturados (papel, regras, formato, exemplos, ReAct)
+├── ferramentas.py         ferramentas do agente: férias, políticas (RAG), CEP, moeda
+├── dados_rh.py            sistema de RH simulado
+├── rag.py                 chunking, embeddings, Chroma e busca
+├── react.py               agente ReAct escrito do zero
+├── agente_langchain.py    o mesmo agente com LangChain
+└── passo1..6_*.py         um ponto de entrada por etapa
+docs/politicas/            políticas de RH fictícias (base do RAG)
+avaliacao/                 casos de teste e relatórios da avaliação
+tests/                     testes unitários (pytest)
+```
 
 ## Etapas
 
@@ -13,7 +43,7 @@ raciocínio **ReAct**, ferramentas que chamam **APIs REST** e busca em documento
 - [x] 3. Loop ReAct implementado do zero
 - [x] 4. RAG com as políticas de RH (embeddings + busca vetorial)
 - [x] 5. Versão com LangChain para comparação
-- [ ] 6. Avaliação automática (casos de teste)
+- [x] 6. Avaliação automática (testes unitários + avaliação do RAG + avaliação dos agentes)
 
 ## Como rodar
 
@@ -29,6 +59,11 @@ python src/passo3_react.py         # etapa 3: agente ReAct mostrando o raciocín
 python src/passo4_rag.py           # etapa 4: agente ReAct + RAG nas políticas de RH
 python src/passo4_rag.py --busca   # etapa 4: só a busca vetorial, com a similaridade
 python src/passo5_langchain.py      # etapa 5: o mesmo agente, com LangChain
+
+pytest                                       # etapa 6: testes unitários (sem LLM)
+python src/passo6_avaliacao.py --rag         # etapa 6: avalia a busca do RAG
+python src/passo6_avaliacao.py               # etapa 6: avalia os dois agentes (20 casos cada)
+python src/passo6_avaliacao.py --limite 5    # ...ou só alguns casos, para economizar cota
 ```
 
 A chave do Gemini é gratuita e pode ser criada no [Google AI Studio](https://aistudio.google.com/apikey).
@@ -211,3 +246,74 @@ Isso ajuda a depurar quando algo dá errado dentro do framework.
 amostragem fixos e **ignoram `temperature`**. Ou seja, o `temperature=0` das etapas
 anteriores provavelmente não tem efeito com esse modelo. A consistência do formato vem do
 prompt e do parser tolerante, não da temperatura.
+
+## Etapa 6: avaliação automática
+
+Até a etapa 5, os testes eram "no olho". Aqui viram números, em três camadas:
+
+| Camada | O que testa | Custo |
+|---|---|---|
+| [tests/](tests/) com `pytest` | Parser do ReAct, chunking, ferramentas (com APIs simuladas), regra de segurança e prazo do abono com data fixa | Zero: não chama LLM nem internet |
+| `passo6_avaliacao.py --rag` | Se a busca vetorial encontra a seção certa ([28 perguntas](avaliacao/casos_rag.json), 7 delas sem resposta nas políticas) | Só embeddings |
+| `passo6_avaliacao.py` | Os dois agentes de ponta a ponta ([20 casos](avaliacao/casos_agente.json)): ferramentas usadas, conteúdo da resposta, conteúdo proibido e citação da fonte | ~100 chamadas ao modelo |
+
+Os critérios são **verificações objetivas de texto**, e não a opinião de outro LLM: são
+baratos, rápidos e reproduzíveis. Cada critério aceita alternativas (ex.: "10/02/2027",
+"10 de fevereiro" ou "fevereiro de 2027").
+
+### O ciclo de melhoria que a avaliação gerou
+
+**1ª rodada: ReAct 17/20, LangChain 16/20.** Das falhas:
+
+- **5 eram infraestrutura:** erro 429, por estourar o limite por minuto da cota gratuita do Gemini.
+  → O avaliador passou a fazer uma pausa entre casos e, se receber 429, espera um minuto e
+  tenta de novo. O relatório separa falhas de cota de falhas de qualidade.
+- **2 eram um erro real, igual nos dois agentes:** o Bruno (sem saldo de férias) perguntou
+  *"Posso tirar férias em dezembro?"* e os dois responderam **"Pode, sim"**. Eles consultaram
+  só a política, não o saldo.
+  → Nova regra no prompt: perguntas sobre as *próprias* férias exigem `consultar_saldo_ferias`.
+- **1 era um falso negativo do critério:** depois da correção, o LangChain respondeu
+  *"suas férias só serão liberadas em fevereiro de 2027"*, o que está certo, mas o critério exigia
+  a data exata. → O critério passou a aceitar essa forma.
+
+**2ª rodada: 20/20 nos dois agentes.**
+
+| Métrica | ReAct à mão | LangChain |
+|---|---|---|
+| Casos aprovados | 20/20 | 20/20 |
+| Chamadas ao modelo por pergunta (média) | 2,5 | 1,8 |
+| Tempo por pergunta (média) | 4,2 s | 2,5 s |
+
+A qualidade foi a mesma; o LangChain foi mais rápido e mais barato porque chama
+ferramentas em paralelo.
+
+### Calibração do RAG com dados
+
+A busca colocou a seção certa em **1º lugar em 21/21** perguntas, inclusive em casos sem
+palavras em comum (*"escolinha do meu filho"* → Auxílio-creche; *"academia"* → Auxílio bem-estar).
+
+| Corte | Recuperação (perguntas com resposta) | Rejeição (perguntas sem resposta) |
+|---|---|---|
+| 0,60 | 100% | 43% |
+| 0,65 (anterior) | 100% | 57% |
+| **0,68 (atual)** | **100%** | **86%** |
+| 0,75 | 62% | 100% |
+
+O corte foi de 0,65 para **0,68**: o meio do intervalo entre a pergunta com resposta de menor nota
+(0,704) e a maior nota sem resposta logo abaixo (0,662). Um caso, *"Tem refeitório?"* (0,704, perto
+de "vale-**refeição**"), nenhum corte separa: a similaridade mede *assunto parecido*, e não
+*a resposta está aqui*. Para esse caso, a segunda camada é o prompt, que manda o LLM responder
+só com o que estiver nos trechos.
+
+### Limitações (sendo honesto)
+
+- **20 casos é pouco.** O resultado mostra que os cenários principais funcionam, mas não é uma
+  medida estatística. O próximo passo seria ampliar o conjunto, principalmente com perguntas
+  escritas por outras pessoas.
+- **Risco de ajustar ao teste.** A regra nova do prompt e o critério relaxado vieram de falhas
+  vistas no próprio conjunto. Casos novos, nunca vistos, dariam uma medida mais justa.
+- **Variação entre execuções.** Os modelos Gemini 3.x ignoram `temperature`, então rodar de novo
+  pode dar resultados um pouco diferentes. O ideal é rodar algumas vezes e olhar a média.
+- **Critérios por texto são rígidos.** Uma resposta certa, escrita de um jeito inesperado, pode
+  falhar (como aconteceu na 1ª rodada). Uma alternativa seria usar um LLM como avaliador
+  (*LLM-as-a-judge*), com o custo de ser mais caro e menos previsível.

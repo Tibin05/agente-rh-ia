@@ -8,3 +8,6 @@ __pycache__/
 
 # Banco vetorial gerado localmente (etapa de RAG)
 chroma_db/
+
+# Avaliações parciais (--limite / --casos) não substituem o relatório completo
+avaliacao/*_parcial.*

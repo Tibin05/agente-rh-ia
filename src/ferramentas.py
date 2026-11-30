@@ -21,10 +21,11 @@ import rag
 
 TIMEOUT_SEGUNDOS = 10
 
-# Abaixo disso, o trecho não tem relação real com a pergunta. Valor calibrado nos testes:
-# perguntas que têm resposta nas políticas ficaram entre 0,70 e 0,79 no 1º resultado;
-# perguntas sem resposta (estacionamento, capital da França) ficaram entre 0,50 e 0,63.
-SIMILARIDADE_MINIMA = 0.65
+# Abaixo disso, o trecho não tem relação real com a pergunta. Calibrado com
+# avaliacao/casos_rag.json (python src/passo6_avaliacao.py --rag): a pergunta com resposta
+# de menor nota teve 0,704 e as sem resposta ficaram até 0,662 (exceto "tem refeitório?",
+# 0,704, que nenhum corte separa). 0,68 fica no meio desse intervalo, com folga dos dois lados.
+SIMILARIDADE_MINIMA = 0.68
 
 
 def mostrar_chamada(funcao: Callable) -> Callable:
